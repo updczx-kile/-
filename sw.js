@@ -1,6 +1,6 @@
 /* 하루 서비스 워커: 인터넷이 없어도 앱이 열리게 앱 파일을 기기에 담아 둬요.
    기록(일정, 할 일)은 여기서 다루지 않아요. 기록은 앱이 기기 저장소에 따로 저장해요. */
-const VER = '0.3.0-3a556383';
+const VER = '0.3.0-4ef0cdac';
 const APP = 'haru-app-' + VER;
 const FONTS = 'haru-fonts-1';
 const SHELL = ['./', './index.html', './manifest.webmanifest'].concat(["./icons/apple-touch-icon.png","./icons/favicon-32.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png"]);
@@ -24,9 +24,11 @@ async function page(req) {
   const c = await caches.open(APP);
   try {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
-    const res = await clean(await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin', signal: ctl.signal }));
+    const raw = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin', signal: ctl.signal });
     clearTimeout(t);
-    if (res.ok) { c.put('./index.html', res.clone()); return res; }
+    const res = await clean(raw);
+    /* 하루 자기 화면일 때만 담아 둬요 (다른 앱 화면으로 덮어쓰지 않게) */
+    if (res.ok) { if (mine(new URL(raw.url || req.url))) c.put('./index.html', res.clone()); return res; }
     throw new Error('bad status ' + res.status);
   } catch (err) {
     return (await c.match('./index.html')) || (await c.match('./')) || Response.error();
@@ -50,12 +52,24 @@ async function font(req) {
   return hit || (await net) || Response.error();
 }
 
+/* 같은 주소 아래에 다른 앱(예: study/ 폴더의 공부 앱)이 있어도 건드리지 않아요.
+   하루가 다루는 건 맨 위 파일(index.html, manifest 등)과 icons/ 폴더뿐이에요. */
+const BASE = new URL('./', self.location.href).pathname;
+function mine(url) {
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return false;
+  const rest = url.pathname.slice(BASE.length);
+  return rest === '' || /^[^/]+\.[a-z0-9]+$/i.test(rest) || rest.startsWith('icons/');
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (req.mode === 'navigate' && url.origin === location.origin) { e.respondWith(page(req)); return; }
-  if (url.origin === location.origin) { e.respondWith(asset(req)); return; }
+  if (url.origin === self.location.origin) {
+    if (!mine(url)) return;
+    e.respondWith(req.mode === 'navigate' ? page(req) : asset(req));
+    return;
+  }
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') e.respondWith(font(req));
 });
 
