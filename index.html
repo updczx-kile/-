@@ -562,6 +562,8 @@ body{word-break:keep-all;overflow-wrap:break-word}
 .snap-row span{display:flex;flex-direction:column;gap:2px;font-size:16px}
 .snap-row small{font-size:13px;color:var(--ink2)}
 .row input.txt::placeholder{color:var(--ink3)}
+/* 0.3.1 박스 시트: 길이 표시 */
+.bx-len{margin-left:6px;font-weight:800;color:var(--ink)}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
@@ -579,7 +581,7 @@ body{word-break:keep-all;overflow-wrap:break-word}
 <script>
 {
 'use strict';
-const BUILD = 'web', WEB = BUILD === 'web', APP_VER = '0.3.0';
+const BUILD = 'web', WEB = BUILD === 'web', APP_VER = '0.3.1';
 /* ---------- 01-core.js ---------- */
 /* ---------- small helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -666,7 +668,11 @@ const ACCENTS = {
 };
 const TONES = [['friendly', '친근하게'], ['polite', '깍듯하게'], ['coach', '코치처럼']];
 const FXS = [['calm', '차분하게'], ['normal', '기본'], ['max', '화끈하게']];
-const LENS = [15, 30, 60, 90, 120];
+const LENS = [15, 30, 60, 90, 120, 180, 240, 360];
+/* 박스와 할 일 길이는 하루 안이면 얼마든지 (자정 직전 23:59까지) */
+const MAXLEN = 1439;
+/* 끝나는 시간 입력값: 00:00은 그날 자정으로 봐요 */
+const endMin = (v, s) => { const e = toMin(v); return e === 0 && s > 0 ? 1439 : Math.min(e, 1439); };
 const DEF = { theme: 'system', accent: 'sunset', clock24: false, weekStart: 0, holidays: true, defaultAlert: 10, name: '', tone: 'friendly', wake: '07:00', sleep: '23:30', sound: true, haptic: true, fx: 'normal', boxAlert: true };
 /* 공휴일: 2027년은 한국천문연구원 월력요항 기준 */
 const HOL = {
@@ -704,7 +710,7 @@ function normalize(s) {
   o.best = Number(o.best) || 0;
   o.events = o.events.filter(e => e && isYmd(e.date)).map(e => Object.assign({ id: uid(), title: '', memo: '', allDay: false, start: '09:00', end: '10:00', alert: null, color: 'blue' }, e, { repeat: e.repeat && e.repeat.freq ? e.repeat : { freq: 'none' }, exdates: Array.isArray(e.exdates) ? e.exdates : [] }));
   o.todos = o.todos.filter(x => x && x.id).map(x => Object.assign({ title: '', due: null, done: false, doneAt: null, flag: false, memo: '', est: 30, created: 0 }, x));
-  o.todos.forEach(x => { x.est = clamp(Math.round(Number(x.est) || 30), 5, 600); });
+  o.todos.forEach(x => { x.est = clamp(Math.round(Number(x.est) || 30), 5, MAXLEN); });
   o.routines = o.routines.filter(r => r && r.id).map(r => Object.assign({ name: '', time: '07:00', end: '', alert: true }, r, { days: Array.isArray(r.days) ? r.days : [0, 1, 2, 3, 4, 5, 6], steps: Array.isArray(r.steps) ? r.steps : [] }));
   o.boxes = o.boxes.filter(b => b && b.id && isYmd(b.date) && isHm(b.start) && isHm(b.end)).map(b => Object.assign({ title: '', ref: null, done: false, doneAt: null }, b));
   o.rewards = o.rewards.filter(r => r && r.id).map(r => Object.assign({ title: '', cost: 500 }, r, { claims: Array.isArray(r.claims) ? r.claims : [] }));
@@ -1175,7 +1181,7 @@ function parseKo(text, base, nm) {
   if (!src) return r;
   const tk = src.split(' '), used = tk.map(() => false), T = base;
   const mon = addDays(T, -((dow(T) + 6) % 7));
-  let weekOff = null, weekly = false, days = [], dateSet = null, dueSet = false, per = null, rel = null;
+  let weekOff = null, weekly = false, days = [], dateSet = null, dueSet = false, per = null, rel = null, durAt = -9, durH = false, durPrev = 0;
   const times = [];
   const setDate = (d, suf) => { dateSet = d; if (suf === '까지') dueSet = true; };
   for (let i = 0; i < tk.length; i++) {
@@ -1261,8 +1267,12 @@ function parseKo(text, base, nm) {
     }
     if ((m = w.match(RX.dur)) && (m[1] || m[2])) {
       used[i] = true;
-      const v = (+(m[1] || 0)) * 60 + (+(m[2] || 0)) + (m[3] ? 30 : 0);
-      if (RX.after.test(tk[i + 1] || '')) { used[i + 1] = true; i++; rel = v; } else r.dur = v;
+      let v = (+(m[1] || 0)) * 60 + (+(m[2] || 0)) + (m[3] ? 30 : 0);
+      /* '2시간 30분'처럼 띄어 쓴 길이는 하나로 더해요 */
+      const join = !m[1] && durAt === i - 1 && durH;
+      if (join) v += durPrev;
+      durAt = i; durH = !!m[1] && !m[2] && !m[3]; durPrev = v;
+      if (RX.after.test(tk[i + 1] || '')) { used[i + 1] = true; i++; rel = v; if (join) r.dur = null; } else r.dur = v;
       continue;
     }
     if (RX.noise.test(w)) { used[i] = true; continue; }
@@ -1566,7 +1576,7 @@ const sw = (id, on, extra) => '<span class="sw"><input type="checkbox" id="' + i
 const opts = (list, v) => list.map(([k, l]) => '<option value="' + k + '"' + (String(v) === k ? ' selected' : '') + '>' + l + '</option>').join('');
 const dayBtns = days => [0, 1, 2, 3, 4, 5, 6].map(i => (i + S.settings.weekStart) % 7).map(w => '<button type="button" class="dw' + (days.includes(w) ? ' on' : '') + '" data-a="dw" data-w="' + w + '" aria-pressed="' + days.includes(w) + '">' + WD[w] + '</button>').join('');
 const shHd = (title, act, label, cancel) => '<div class="sh-hd"><button class="sh-btn" type="button" data-a="close">' + (cancel || '취소') + '</button><h3>' + title + '</h3>' + (act ? '<button class="sh-btn r" type="button" data-a="' + act + '">' + label + '</button>' : '<span></span>') + '</div>';
-const lensBtns = len => { const L = LENS.includes(len) ? LENS : LENS.concat(len).sort((a, b) => a - b); return L.map(m => '<button class="pill" type="button" data-a="lens" data-m="' + m + '" aria-pressed="' + (m === len) + '">' + fdur(m) + '</button>').join(''); };
+const lensBtns = len => LENS.map(m => '<button class="pill" type="button" data-a="lens" data-m="' + m + '" aria-pressed="' + (m === len) + '">' + fdur(m) + '</button>').join('');
 
 /* ---------- 오늘: 타임박스 플래너 한 장 ---------- */
 function introHTML() {
@@ -1928,7 +1938,7 @@ const snap = () => { undoSnap = JSON.stringify(S); };
 /* 바꾼 내용 저장: 창 닫기 → 오늘 다시 평가(저장 포함) → 다시 그리기 → 알림 한 줄 */
 function commit(msg, undo) { closeAll(); settle(null); render(); if (msg) toast(msg, undo); }
 const tn = (...v) => v[TI[S.settings.tone] || 0];
-const EST = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
+const EST = [10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600, 720];
 function mkBox(d, s, len, title, ref) {
   s = clamp(Math.round(s), 0, 1435);
   const b = { id: uid(), date: d, start: fromMin(s), end: fromMin(Math.min(s + Math.max(5, len), 1439)), ref: ref || null, title, done: false, doneAt: null };
@@ -1976,7 +1986,9 @@ function saveEvent() {
   if (!title) return formErr(W, '#ev-err', '제목을 입력해 주세요.', '#ev-title');
   const allDay = $('#ev-allday', W).checked, date = $('#ev-date', W).value || today(), start = $('#ev-start', W).value || '09:00';
   let end = $('#ev-end', W).value;
-  if (!end || toMin(end) <= toMin(start)) end = fromMin(Math.min(toMin(start) + 60, 1439));
+  const sm = toMin(start), em = end ? endMin(end, sm) : -1;
+  if (!allDay && end && em <= sm) return formErr(W, '#ev-err', '끝나는 시간을 시작보다 늦게 해 주세요. 밤 12시를 넘기는 일정은 밤 12시까지로 넣어 주세요.', '#ev-end');
+  end = em > sm ? fromMin(em) : fromMin(Math.min(sm + 60, 1439));
   const freq = $('#ev-repeat', W).value || 'none', repeat = { freq };
   if (freq === 'weekly') { const ds = $$('#ev-days .dw.on', W).map(b => +b.dataset.w); repeat.days = ds.length ? ds : [dow(date)]; }
   if (freq !== 'none' && $('#ev-until-on', W).checked) { const u = $('#ev-until', W).value; if (u) repeat.until = u < date ? date : u; }
@@ -2035,7 +2047,7 @@ function saveTodo(then) {
   if (!sh || sh.ctx.kind !== 'todo') return;
   const W = sh.wrap, title = $('#td-title', W).value.trim(), t = today();
   if (!title) return formErr(W, '#td-err', '할 일을 입력해 주세요.', '#td-title');
-  const data = { title, memo: $('#td-memo', W).value.trim(), due: $('#td-has-due', W).checked ? ($('#td-due', W).value || t) : null, flag: $('#td-flag', W).checked, est: clamp(Number($('#td-est', W).value) || 30, 5, 600) };
+  const data = { title, memo: $('#td-memo', W).value.trim(), due: $('#td-has-due', W).checked ? ($('#td-due', W).value || t) : null, flag: $('#td-flag', W).checked, est: clamp(Number($('#td-est', W).value) || 30, 5, MAXLEN) };
   let x = sh.ctx.id ? todoById(sh.ctx.id) : null;
   if (sh.ctx.id && !x) return closeAll();
   if (x) Object.assign(x, data);
@@ -2070,7 +2082,7 @@ function addFromText(text, defDue, base) {
     return { kind: 'event', e, msg: relday(e.date) + (e.allDay ? '' : ' ' + ftime(e.start)) + ' 일정으로 캘린더에 넣었어요' };
   }
   const due = p.due || p.date || defDue || null;
-  const est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, 600);
+  const est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, MAXLEN);
   const x = { id: uid(), title, due, done: false, doneAt: null, flag: false, memo: p.endOnly != null ? ftm(p.endOnly) + '까지' : '', est, created: Date.now() };
   S.todos.push(x);
   if (p.start != null && p.date) {
@@ -2130,7 +2142,7 @@ function saveRoutine() {
   if (!days.length) return formErr(W, '#rt-err', '요일을 하나 이상 골라 주세요.');
   const time = $('#rt-time', W).value || '07:00';
   let end = $('#rt-end-on', W).checked ? $('#rt-end', W).value : '';
-  if (end && toMin(end) <= toMin(time)) end = '';
+  if (end) { const e = endMin(end, toMin(time)); end = e > toMin(time) ? fromMin(e) : ''; }
   const steps = $$('#rt-steps .step-in', W).map(el => ({ id: el.dataset.sid || uid(), t: el.querySelector('input').value.trim() })).filter(s => s.t);
   const data = { name, time, end, days, steps, alert: $('#rt-alert', W).checked };
   if (!sh.ctx.id) { S.routines.push(Object.assign({ id: uid() }, data)); return commit('루틴을 만들었어요'); }
@@ -2156,8 +2168,8 @@ function openBox(id, pre) {
   pre = pre || {};
   const t = today(), d = b ? b.date : (isYmd(pre.date) ? pre.date : t);
   const ref = b ? (b.ref && todoById(b.ref) ? b.ref : null) : (pre.ref && todoById(pre.ref) ? pre.ref : null), x = ref ? todoById(ref) : null;
-  const len = b ? boxMin(b) : clamp(pre.len || (x ? x.est : 30), 5, 600);
-  const s = b ? toMin(b.start) : pre.start != null ? pre.start : nextFree(d, len);
+  const len = b ? boxMin(b) : clamp(pre.len || (x ? x.est : 30), 5, MAXLEN);
+  const s = b ? toMin(b.start) : pre.start != null ? pre.start : nextFree(d, len), e = b ? toMin(b.end) : Math.min(s + len, 1439);
   const cands = b ? [] : boxCands(d, ref);
   const html = shHd(b ? '타임박스' : '새 타임박스', 'bx-save', b ? '저장' : '넣기') +
     '<form class="sh-bd" id="bx-form" data-f="bx" autocomplete="off" novalidate>' +
@@ -2165,33 +2177,45 @@ function openBox(id, pre) {
     (cands.length ? '<h4 class="glbl">브레인 덤프에서 고르기</h4><div class="pchips">' + cands.map(o => '<button class="pchip' + (inTop(o, d) ? ' t3' : '') + '" type="button" data-a="bx-pick" data-id="' + esc(o.id) + '" aria-pressed="' + (o.id === ref) + '">' + esc(o.title) + '</button>').join('') + '</div>' : '') +
     '<div class="grp"><div class="row"><label for="bx-date">날짜</label><input type="date" id="bx-date" value="' + d + '"></div>' +
     '<div class="row"><label for="bx-start">시작</label><input type="time" id="bx-start" value="' + fromMin(s) + '"></div>' +
-    '<div class="row col"><span>길이</span><div class="lens" role="group" aria-label="길이">' + lensBtns(len) + '</div></div>' +
-    '<div class="row"><span>끝나는 시간</span><span class="val" id="bx-end"></span></div></div>' +
+    '<div class="row"><label for="bx-end">끝</label><input type="time" id="bx-end" value="' + fromMin(e) + '"></div>' +
+    '<div class="row col"><span>길이 <b class="bx-len" id="bx-len"></b></span><div class="lens" role="group" aria-label="길이 바로 고르기">' + lensBtns(len) + '</div></div></div>' +
     '<p class="hint" id="bx-clash" hidden></p><p class="err" id="bx-err" hidden></p>' +
     (b ? '<div class="btn-row" style="margin-top:14px"><button class="btn' + (b.done ? '' : ' pri') + '" type="button" data-a="bx-tg" data-id="' + esc(b.id) + '">' + (b.done ? '완료 취소' : I.check + '다 했어요') + '</button>' + (!b.done && b.date === t && toMin(b.end) > nowMin() ? '<button class="btn" type="button" data-a="focus-box" data-id="' + esc(b.id) + '">' + I.timer + '집중 모드</button>' : '') + '</div>' : '') +
     (b ? '<button class="btn-del" type="button" data-a="bx-del">박스 삭제</button>' : '') + '</form>';
-  const sh = openSheet(html, { tall: !b && cands.length > 3, ctx: { kind: 'bx', id: b ? b.id : null, ref, len, auto: !b && pre.start == null } });
+  const sh = openSheet(html, { tall: !b && cands.length > 3, ctx: { kind: 'bx', id: b ? b.id : null, ref, len: b ? Math.max(5, e - s) : len, auto: !b && pre.start == null } });
   boxClash(sh);
   if (!b && !ref && !cands.length) focusIn('#bx-title', sh);
 }
+/* 박스 시트의 시작·끝 (끝이 비면 30분, 00:00은 자정) */
+function bxTimes(W) {
+  const s = toMin($('#bx-start', W).value || '09:00'), v = $('#bx-end', W).value;
+  return { s, e: v ? endMin(v, s) : Math.min(s + 30, 1439) };
+}
+/* 시작을 옮기거나 길이를 고르면 끝을 맞춰요 */
+function bxSetEnd(sh) { const W = sh.wrap, s = toMin($('#bx-start', W).value || '09:00'); $('#bx-end', W).value = fromMin(Math.min(s + sh.ctx.len, 1439)); }
+/* 끝을 직접 바꾸면 그게 새 길이 */
+function bxEndEdited(sh) { const t = bxTimes(sh.wrap); if (t.e - t.s >= 5) sh.ctx.len = t.e - t.s; boxClash(sh); }
 function boxClash(sh) {
-  const W = sh.wrap, c = sh.ctx, d = $('#bx-date', W).value || today(), s = toMin($('#bx-start', W).value || '09:00'), e = Math.min(s + c.len, 1439);
-  $('#bx-end', W).textContent = ftm(e) + (s + c.len > 1439 ? ' (자정 전까지)' : '');
+  const W = sh.wrap, c = sh.ctx, d = $('#bx-date', W).value || today(), { s, e } = bxTimes(W), ok = e - s >= 5, L = e - s + (e === 1439 ? 1 : 0);
+  $('#bx-len', W).textContent = ok ? fdur(L) : '';
+  $$('.lens .pill', W).forEach(p => p.setAttribute('aria-pressed', ok && +p.dataset.m === L));
+  const p = $('#bx-clash', W);
+  if (!ok) { p.hidden = false; p.textContent = e <= s ? '끝나는 시간이 시작보다 늦어야 해요.' : '5분 이상으로 잡아 주세요.'; return; }
   const hit = [];
   eventsOn(d).forEach(v => { if (!v.allDay && toMin(v.start) < e && Math.max(toMin(v.end), toMin(v.start) + 15) > s) hit.push(v.title); });
   routinesOn(d).forEach(r => { if (toMin(r.time) < e && rtEnd(r) > s) hit.push(r.name); });
   boxesOn(d).forEach(b => { if (b.id !== c.id && toMin(b.start) < e && toMin(b.end) > s) hit.push(b.title); });
-  const p = $('#bx-clash', W);
-  p.hidden = !hit.length;
-  if (hit.length) p.textContent = (hit.length === 1 ? qt(hit[0], '과/와') : qt(hit[0]) + ' 등 ' + hit.length + '개와') + ' 시간이 겹쳐요. 그래도 넣을 수는 있어요.';
+  const cut = e === 1439 && c.len > L ? '자정까지만 들어가요. ' : '';
+  p.hidden = !hit.length && !cut;
+  p.textContent = cut + (hit.length ? (hit.length === 1 ? qt(hit[0], '과/와') : qt(hit[0]) + ' 등 ' + hit.length + '개와') + ' 시간이 겹쳐요. 그래도 넣을 수는 있어요.' : '');
 }
 function saveBox() {
   const sh = topSheet();
   if (!sh || sh.ctx.kind !== 'bx') return;
   const W = sh.wrap, c = sh.ctx, title = $('#bx-title', W).value.trim();
   if (!title) return formErr(W, '#bx-err', '이 시간에 무엇을 할지 적어 주세요.', '#bx-title');
-  const d = $('#bx-date', W).value || today(), s = toMin($('#bx-start', W).value || '09:00'), e = Math.min(s + c.len, 1439);
-  if (e - s < 5) return formErr(W, '#bx-err', '자정 전에 끝나도록 시작 시간을 당겨 주세요.', '#bx-start');
+  const d = $('#bx-date', W).value || today(), { s, e } = bxTimes(W);
+  if (e - s < 5) return formErr(W, '#bx-err', e <= s ? '끝나는 시간을 시작보다 늦게 해 주세요.' : '5분 이상으로 잡아 주세요.', '#bx-end');
   const ref = c.ref && todoById(c.ref) ? c.ref : null;
   if (c.id) {
     const b = boxById(c.id);
@@ -2227,7 +2251,7 @@ function bxNow(id) {
   const x = todoById(id), t = today(), nm = nowMin();
   if (!x) return;
   const nx = nextThing(t, nm), s = floorTo(nm, 5), cap = (nx ? nx.s : sleepMin()) - s;
-  const len = clamp(Math.min(x.est, cap), 10, 600);
+  const len = clamp(Math.min(x.est, cap), 10, MAXLEN);
   mkBox(t, s, len, x.title, x.id);
   commit('지금부터 ' + fdur(len) + ' 동안 ' + qt(x.title) + ' 박스예요');
 }
@@ -2453,7 +2477,7 @@ function qkPreview(sh) {
   if (!v) { box.hidden = true; c.p = null; c.over = null; return; }
   const p = parseKo(v, c.d, nowMin()), k = c.over || p.kind;
   c.p = p; c.k = k;
-  const title = p.title || v, est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, 600), date = p.date || p.due || c.d;
+  const title = p.title || v, est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, MAXLEN), date = p.date || p.due || c.d;
   const rows = [['제목', esc(title)]];
   if (k === 'todo') {
     rows.push(['기한', p.due ? relday(p.due) + '까지' : p.date ? relday(p.date) : '정하지 않음'], ['걸리는 시간', fdur(est)]);
@@ -2473,7 +2497,7 @@ function qkSave(sh) {
   const W = sh.wrap, c = sh.ctx, v = $('#qk-in', W).value.trim();
   if (!v) return formErr(W, '#qk-err', '한 줄만 적어 주세요. 예: 내일 3시 치과', '#qk-in');
   qkPreview(sh);
-  const p = c.p, k = c.k, title = p.title || v, est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, 600), date = p.date || p.due || c.d;
+  const p = c.p, k = c.k, title = p.title || v, est = clamp(p.dur || (p.start != null && p.end != null ? p.end - p.start : 30), 5, MAXLEN), date = p.date || p.due || c.d;
   let msg;
   if (k === 'event') {
     const e = evFromParse(Object.assign({}, p, { title, date }));
@@ -3152,13 +3176,13 @@ const A = {
     if (on) {
       $('#bx-title', W).value = x.title;
       sh.ctx.len = x.est;
-      $('.lens', W).innerHTML = lensBtns(x.est);
       if (sh.ctx.auto) $('#bx-start', W).value = fromMin(nextFree($('#bx-date', W).value || today(), x.est));
+      bxSetEnd(sh);
       $('#bx-err', W).hidden = true;
     }
     boxClash(sh);
   },
-  lens: el => { const sh = topSheet(); if (!sh || sh.ctx.kind !== 'bx') return; sh.ctx.len = +el.dataset.m; $$('.lens .pill', sh.wrap).forEach(b => b.setAttribute('aria-pressed', b === el)); boxClash(sh); },
+  lens: el => { const sh = topSheet(); if (!sh || sh.ctx.kind !== 'bx') return; sh.ctx.len = +el.dataset.m; bxSetEnd(sh); boxClash(sh); },
 
   /* 캘린더 */
   'cal-day': el => { ui.calSel = el.dataset.d; ui.calMonth = ui.calSel.slice(0, 7); renderView(); },
@@ -3263,8 +3287,9 @@ document.addEventListener('change', e => {
     }
     case 'td-has-due': $('#td-due-row', W).hidden = !el.checked; break;
     case 'rt-end-on': $('#rt-end-row', W).hidden = !el.checked; break;
-    case 'bx-date': if (sh.ctx.auto && el.value) $('#bx-start', W).value = fromMin(nextFree(el.value, sh.ctx.len)); boxClash(sh); break;
-    case 'bx-start': sh.ctx.auto = false; boxClash(sh); break;
+    case 'bx-date': if (sh.ctx.auto && el.value) { $('#bx-start', W).value = fromMin(nextFree(el.value, sh.ctx.len)); bxSetEnd(sh); } boxClash(sh); break;
+    case 'bx-start': sh.ctx.auto = false; bxSetEnd(sh); boxClash(sh); break;
+    case 'bx-end': bxEndEdited(sh); break;
   }
 });
 document.addEventListener('input', e => {
@@ -3272,7 +3297,8 @@ document.addEventListener('input', e => {
   if (!sh) return;
   if (el.id === 'qk-in') { sh.ctx.over = null; qkPreview(sh); }
   else if (el.id === 'bx-title' && !sh.ctx.id && sh.ctx.ref) { const x = todoById(sh.ctx.ref); if (!x || el.value.trim() !== x.title) { sh.ctx.ref = null; $$('.pchip', sh.wrap).forEach(b => b.setAttribute('aria-pressed', 'false')); } }
-  else if (el.id === 'bx-start') { sh.ctx.auto = false; boxClash(sh); }
+  else if (el.id === 'bx-start') { sh.ctx.auto = false; bxSetEnd(sh); boxClash(sh); }
+  else if (el.id === 'bx-end') bxEndEdited(sh);
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
