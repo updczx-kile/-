@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>하루</title>
-<meta name="description" content="브레인 덤프, Top 3, 타임박스로 하루를 설계하는 개인 일정 앱">
+<meta name="description" content="일정, 할 일, 루틴을 비서가 한곳에서 챙겨 주는 개인 일정 앱">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -564,6 +564,24 @@ body{word-break:keep-all;overflow-wrap:break-word}
 .row input.txt::placeholder{color:var(--ink3)}
 /* 0.3.1 박스 시트: 길이 표시 */
 .bx-len{margin-left:6px;font-weight:800;color:var(--ink)}
+/* 0.4 일정 탭 목록, 다가오는 일정, 박스/일정 고르기 */
+.cal-mode{margin-top:6px}
+.cal-nav2{margin-top:12px}
+.agl-hd{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:24px 0 2px;font-size:17px;font-weight:800;letter-spacing:-.01em}
+.agl-hd:first-child{margin-top:8px}
+.dot.td{background:none;box-shadow:inset 0 0 0 2px var(--ink3)}
+.dot.bxd{border-radius:3px;background:var(--accent)}
+.up .card2-hd{align-items:center}
+.up-list{list-style:none;margin:6px 0 0;padding:0}
+.up-row{display:flex;align-items:flex-start;gap:11px;width:100%;padding:10px 0;text-align:left;border-top:1px solid var(--line)}
+.up-list li:first-child .up-row{border-top:0}
+.up-row .dot{margin-top:6px}
+.up-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.up-txt b{font-size:16px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.up-txt span{font-size:14px;color:var(--ink2)}
+.up .btn-ghost{margin-top:4px}
+.kind-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:12px}
+.kind-row span{font-size:13px;color:var(--ink2)}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
@@ -581,7 +599,7 @@ body{word-break:keep-all;overflow-wrap:break-word}
 <script>
 {
 'use strict';
-const BUILD = 'web', WEB = BUILD === 'web', APP_VER = '0.3.1';
+const BUILD = 'web', WEB = BUILD === 'web', APP_VER = '0.4.0';
 /* ---------- 01-core.js ---------- */
 /* ---------- small helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -673,7 +691,7 @@ const LENS = [15, 30, 60, 90, 120, 180, 240, 360];
 const MAXLEN = 1439;
 /* 끝나는 시간 입력값: 00:00은 그날 자정으로 봐요 */
 const endMin = (v, s) => { const e = toMin(v); return e === 0 && s > 0 ? 1439 : Math.min(e, 1439); };
-const DEF = { theme: 'system', accent: 'sunset', clock24: false, weekStart: 0, holidays: true, defaultAlert: 10, name: '', tone: 'friendly', wake: '07:00', sleep: '23:30', sound: true, haptic: true, fx: 'normal', boxAlert: true };
+const DEF = { theme: 'system', accent: 'sunset', clock24: false, weekStart: 0, holidays: true, defaultAlert: 10, name: '', tone: 'friendly', wake: '07:00', sleep: '23:30', sound: true, haptic: true, fx: 'normal', boxAlert: true, calView: 'list' };
 /* 공휴일: 2027년은 한국천문연구원 월력요항 기준 */
 const HOL = {
   '2026-01-01': '신정', '2026-02-16': '설날 연휴', '2026-02-17': '설날', '2026-02-18': '설날 연휴', '2026-03-01': '삼일절', '2026-03-02': '대체공휴일', '2026-05-01': '노동절', '2026-05-05': '어린이날', '2026-05-24': '부처님오신날', '2026-05-25': '대체공휴일', '2026-06-03': '지방선거', '2026-06-06': '현충일', '2026-07-17': '제헌절', '2026-08-15': '광복절', '2026-08-17': '대체공휴일', '2026-09-24': '추석 연휴', '2026-09-25': '추석', '2026-09-26': '추석 연휴', '2026-10-03': '개천절', '2026-10-05': '대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절',
@@ -684,7 +702,7 @@ const HOL = {
 const KEY = 'haru.v1';
 let S = null;
 let storageOK = true;
-const ui = { tab: 'today', calMonth: '', calSel: '', openRt: null, showDone: false, qaDue: 'today', day: '', pday: '', showPast: false, just: '', bump: false };
+const ui = { tab: 'today', calMonth: '', calSel: '', openRt: null, showDone: false, qaDue: 'today', day: '', pday: '', showPast: false, just: '', bump: false, agN: 14 };
 const view = $('#view');
 const hostTheme = document.documentElement.getAttribute('data-theme');
 
@@ -703,6 +721,7 @@ function normalize(s) {
   if (!FXS.some(t => t[0] === st.fx)) st.fx = 'normal';
   if (!isHm(st.wake)) st.wake = DEF.wake;
   if (!isHm(st.sleep)) st.sleep = DEF.sleep;
+  if (!['list', 'month'].includes(st.calView)) st.calView = 'list';
   st.name = String(st.name == null ? '' : st.name).trim().slice(0, 12);
   ['events', 'todos', 'routines', 'boxes', 'rewards'].forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
   ['log', 'days', 'xp', 'badges'].forEach(k => { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {}; });
@@ -1440,7 +1459,8 @@ function bestScan() {
 /* ---------- 05-assist.js ---------- */
 /* ---------- 비서: 말투 세 가지(친근하게, 깍듯하게, 코치처럼) ---------- */
 const MSG = {
-  intro: [v => `반가워요${v.c}! 오늘부터 하루를 같이 챙길 비서예요. 먼저 오늘을 같이 설계해 볼까요?`, v => `반갑습니다${v.c}. 오늘부터 일정을 챙겨 드리겠습니다. 먼저 오늘 하루를 설계해 보시죠.`, v => `${v.N}오늘부터 시간을 같이 관리합니다. 하루 설계부터 합시다.`],
+  intro: [v => `반가워요${v.c}! 오늘부터 일정과 할 일을 같이 챙길 비서예요. 먼저 오늘을 같이 설계해 볼까요?`, v => `반갑습니다${v.c}. 오늘부터 일정과 할 일을 챙겨 드리겠습니다. 먼저 오늘 하루를 설계해 보시죠.`, v => `${v.N}오늘부터 일정과 시간을 같이 관리합니다. 하루 설계부터 합시다.`],
+  soon: [v => `${v.gap} 뒤에 ${qt(v.q)} 일정이 있어요.`, v => `${v.gap} 뒤에 ${qt(v.q)} 일정이 있습니다.`, v => `${v.gap} 뒤 ${qt(v.q)}. 지금 준비하세요.`],
   morning: [v => `좋은 아침이에요${v.c}! 오늘 일정 ${v.ev}개, 할 일 ${v.td}개예요. 3분만 같이 하루를 설계해요.`, v => `좋은 아침입니다${v.c}. 오늘 일정은 ${v.ev}개, 할 일은 ${v.td}개입니다. 하루 설계를 도와드릴게요.`, v => `${v.N}아침입니다. 일정 ${v.ev}개, 할 일 ${v.td}개. 3분 안에 오늘을 설계합시다.`],
   focus: [v => `집중하는 중이에요. ${v.r} 남았어요.`, v => `집중하고 계십니다. ${v.r} 남았습니다.`, v => `집중 중. ${v.r} 남았습니다. 끝까지 갑시다.`],
   ended: [v => `${qt(v.q)} 시간이 끝났어요. 다 했어요?`, v => `${qt(v.q)} 시간이 끝났습니다. 마치셨나요?`, v => `${qt(v.q)} 끝났습니다. 해냈습니까?`],
@@ -1494,6 +1514,9 @@ function assistant(t, nm) {
   const ack = o.ack || {};
   const ended = boxesOn(t).filter(b => !b.done && toMin(b.end) <= nm && toMin(b.end) > nm - 240 && !ack[b.id]).pop();
   if (ended && !late) return { msg: say('ended', { q: ended.title }), sub: frange(ended.start, ended.end) + ' 박스', acts: [['다 했어요', 'bx-yes', ended.id, 1], ['30분 더', 'bx-more', ended.id], ['못 했어요', 'bx-no', ended.id]] };
+  /* 30분 안에 시작하는 일정은 무엇보다 먼저 알려 줘요 */
+  const soon = eventsOn(t).find(e => !e.allDay && toMin(e.start) > nm && toMin(e.start) - nm <= 30);
+  if (soon) return { msg: say('soon', { q: soon.title, gap: fdur(toMin(soon.start) - nm) }), sub: [frange(soon.start, soon.end), soon.memo].filter(Boolean).join(' · '), acts: [['일정 보기', 'ev', soon.id, 1]] };
   if (!o.planned && nm >= 240 && nm < 14 * 60) {
     const ev = eventsOn(t).length, td = S.todos.filter(x => !x.done && x.due && x.due <= t).length + (top.length ? 0 : 0);
     return { msg: S.intro ? say('intro') : say('morning', { ev, td }), sub: rest, acts: [['하루 설계 시작', 'plan', t, 1]] };
@@ -1669,9 +1692,9 @@ function tbHTML(d, isT, nm) {
   }
   const vItems = layoutCols(items.filter(i => i.en > vis));
   g += vItems.map(i => bxHTML(i, vis, isT, nm, d)).join('');
-  if (!boxesOn(d).length) { const f = findSlot(d, 40, isT ? Math.max(nm, vis) : vis), hm = f == null ? (isT ? ceilTo(Math.max(nm, vis), 30) : vis) : f; g += '<p class="tb-empty" style="top:' + Math.round((hm - vis) * PX + 4) + 'px">빈 곳을 누르면 박스를 만들어요</p>'; }
+  if (!boxesOn(d).length) { const f = findSlot(d, 40, isT ? Math.max(nm, vis) : vis), hm = f == null ? (isT ? ceilTo(Math.max(nm, vis), 30) : vis) : f; g += '<p class="tb-empty" style="top:' + Math.round((hm - vis) * PX + 4) + 'px">빈 곳을 누르면 할 일이나 일정을 넣어요</p>'; }
   if (isT && nm >= vis && nm <= e0) g += '<div class="tb-now" style="top:' + Math.round((nm - vis) * PX) + 'px"><span>' + (S.settings.clock24 ? fromMin(nm) : (Math.floor(nm / 60) % 12 || 12) + ':' + p2(nm % 60)) + '</span></div>';
-  return hid + '<div class="tb"><div class="tb-grid" data-a="tb-tap" data-d="' + d + '" data-s0="' + vis + '" style="height:' + H + 'px" role="group" aria-label="시간표. 빈 곳을 누르면 박스를 만들어요">' + g + '</div></div>';
+  return hid + '<div class="tb"><div class="tb-grid" data-a="tb-tap" data-d="' + d + '" data-s0="' + vis + '" style="height:' + H + 'px" role="group" aria-label="시간표. 빈 곳을 누르면 할 일이나 일정을 넣어요">' + g + '</div></div>';
 }
 function unboxed(d) {
   const t = today();
@@ -1692,14 +1715,57 @@ function vToday() {
   const h = '<header class="hd pad"><div class="hd-top"><h1 class="ttl">' + fdate(d, true) + '</h1><div class="dnav"><button class="ib" type="button" data-a="pday" data-n="-1" aria-label="전날">' + I.left + '</button>' + '<button class="ib" type="button" data-a="pday" data-n="1" aria-label="다음 날">' + I.right + '</button></div></div>' +
     '<div class="chips"><span class="sc' + (sk.n ? ' acc' : '') + '">🔥 ' + sk.n + '일 연속</span><button class="sc" type="button" data-a="tab" data-tab="me">Lv.' + L + ' ' + lvTitle(L) + '</button>' + (dx ? '<span class="sc acc' + (ui.bump ? ' bump' : '') + '">' + (isT ? '오늘 ' : '') + '+' + fmt(dx) + '점</span>' : '') + (rel ? '<button class="sc" type="button" data-a="pday" data-n="0">' + rel + ' · 오늘로</button>' : '') + '</div></header>';
   ui.bump = false;
-  return h + '<div class="pad">' + (S.intro && isT ? introHTML() : '') + (WEB && isT && !S.intro ? webStripHTML() : '') + (isT ? astHTML(t, nm) : planNoteHTML(d)) + t3HTML(d) +
+  return h + '<div class="pad">' + (S.intro && isT ? introHTML() : '') + (WEB && isT && !S.intro ? webStripHTML() : '') + (isT ? astHTML(t, nm) + upHTML(t) : planNoteHTML(d)) + t3HTML(d) +
     (ad.length ? '<div class="allday">' + ad.map(e => chipHTML(e, d)).join('') + '</div>' : '') +
-    '<div class="tb-hd"><h2>타임박스</h2>' + (canAuto ? '<button class="btn" type="button" data-a="auto" data-d="' + d + '">' + I.wand + 'Top 3 빈 시간에 넣기</button>' : '') + '</div>' +
+    '<div class="tb-hd"><h2>' + (isT ? '오늘 시간표' : '시간표') + '</h2>' + (canAuto ? '<button class="btn" type="button" data-a="auto" data-d="' + d + '">' + I.wand + 'Top 3 빈 시간에 넣기</button>' : '') + '</div>' +
     tbHTML(d, isT, nm) + ubHTML(d) + '</div>';
 }
 
-/* ---------- 캘린더 ---------- */
-function vCal() {
+/* ---------- 일정: 목록(앞으로의 일정) / 달력 ---------- */
+const calModeSeg = () => '<div class="seg cal-mode" role="group" aria-label="보기">' + [['list', '목록'], ['month', '달력']].map(([k, l]) => '<button type="button" data-a="cal-view" data-v="' + k + '" aria-pressed="' + (S.settings.calView === k) + '">' + l + '</button>').join('') + '</div>';
+function sday(d) { const n = diff(today(), d); return n === 0 ? '오늘' : n === 1 ? '내일' : n === 2 ? '모레' : n > 0 && n < 7 ? WD[dow(d)] + '요일' : fdate(d); }
+/* 그날 챙길 것: 일정, 타임박스, 그날 마감인 할 일 (루틴은 시간표와 루틴 탭에서) */
+function dayItems(d) {
+  const out = [];
+  eventsOn(d).forEach(e => out.push({ k: 'e', d, s: e.allDay ? -1 : toMin(e.start), e }));
+  boxesOn(d).forEach(b => out.push({ k: 'b', d, s: toMin(b.start), b }));
+  S.todos.forEach(x => { if (!x.done && x.due === d && !S.boxes.some(b => b.ref === x.id && b.date === d)) out.push({ k: 't', d, s: 1441, x }); });
+  return out.sort((a, b) => a.s - b.s);
+}
+function tdRow(x) {
+  return '<li class="tl-row"><span class="tl-time"><span class="ad">마감</span></span><button class="tl-body" type="button" data-a="todo" data-id="' + esc(x.id) + '"><i class="dot td"></i><span class="tl-txt"><span class="tl-title">' + esc(x.title) + '</span><span class="tl-meta"><span>할 일</span><span>' + fdur(x.est) + '</span>' + (x.flag ? '<span>중요</span>' : '') + '</span></span></button></li>';
+}
+const agRow = (it, nm) => it.k === 'e' ? (it.e.allDay ? adRow(it.e, it.d) : evRow(it.e, it.d, nm)) : it.k === 'b' ? bxRow(it.b) : tdRow(it.x);
+const spanLabel = n => (n % 7 ? n + '일' : n / 7 + '주');
+function vAgenda() {
+  const t = today(), nm = nowMin(), N = ui.agN || 14;
+  let html = '', nEv = 0, nTd = 0;
+  for (let i = 0; i < N; i++) {
+    const d = addDays(t, i), items = dayItems(d), hol = S.settings.holidays ? HOL[d] : '';
+    items.forEach(it => { if (it.k === 't') nTd++; else nEv++; });
+    if (!items.length && i > 0) continue;
+    html += '<h3 class="agl-hd"><span>' + fdate(d, true) + '</span>' + (i < 3 ? '<span class="tag rel">' + sday(d) + '</span>' : '') + (hol ? '<span class="tag">' + esc(hol) + '</span>' : '') + '</h3>' +
+      (items.length ? '<ul class="tl bx-list">' + items.map(it => agRow(it, d === t ? nm : null)).join('') + '</ul>' : '<p class="empty-line">오늘은 잡힌 일정이 없어요.</p>');
+  }
+  const sub = '오늘부터 ' + spanLabel(N) + ' 동안 ' + (nEv || nTd ? '일정 ' + nEv + '개' + (nTd ? ', 할 일 마감 ' + nTd + '개' : '') + '가 있어요.' : '잡힌 일정이 없어요.');
+  return '<header class="hd pad"><div class="hd-top"><h1 class="ttl">일정</h1>' + calModeSeg() + '</div><p class="sub">' + sub + '</p></header><div class="pad">' + html +
+    '<div class="btn-row" style="margin-top:18px">' + (N < 84 ? '<button class="btn" type="button" data-a="ag-more">' + I.down + '2주 더 보기</button>' : '') + '<button class="btn" type="button" data-a="new-ev" data-d="' + t + '">' + I.plus + '일정 추가</button></div></div>';
+}
+/* 오늘 화면: 내일부터 일주일 안에 다가오는 것 4개 */
+function upHTML(t) {
+  const list = [];
+  for (let i = 1; i <= 7 && list.length < 4; i++) dayItems(addDays(t, i)).forEach(it => { if (list.length < 4) list.push(it); });
+  const row = it => {
+    const o = it.k === 'e' ? it.e : it.k === 'b' ? it.b : it.x, act = it.k === 'e' ? 'ev' : it.k === 'b' ? 'bx' : 'todo';
+    const when = sday(it.d) + ' ' + (it.k === 't' ? '마감 · 할 일' : it.s < 0 ? '하루 종일' : frange(o.start, o.end) + (it.k === 'b' ? ' · 타임박스' : ''));
+    const dot = it.k === 'e' ? '<i class="dot" style="--ev:var(--c-' + col(o) + ')"></i>' : '<i class="dot ' + (it.k === 'b' ? 'bxd' : 'td') + '"></i>';
+    return '<li><button class="up-row" type="button" data-a="' + act + '" data-id="' + esc(o.id) + '" data-d="' + it.d + '">' + dot + '<span class="up-txt"><b>' + esc(o.title) + '</b><span>' + esc(when) + '</span></span></button></li>';
+  };
+  return '<section class="card2 up" aria-label="다가오는 일정"><div class="card2-hd"><h3>다가오는 일정</h3><button class="more" type="button" data-a="go-ag">전체 보기</button></div>' +
+    (list.length ? '<ul class="up-list">' + list.map(row).join('') + '</ul>' : '<p class="sub2">앞으로 일주일 동안 잡힌 일정이 없어요.</p><button class="btn-ghost" type="button" data-a="new-ev" data-d="' + addDays(t, 1) + '">' + I.plus + '일정 추가</button>') + '</section>';
+}
+function vCal() { return S.settings.calView === 'month' ? vMonth() : vAgenda(); }
+function vMonth() {
   const [y, m] = ui.calMonth.split('-').map(Number);
   const first = ui.calMonth + '-01', dim = new Date(y, m, 0).getDate(), ws = S.settings.weekStart;
   const off = (dow(first) - ws + 7) % 7, rows = Math.ceil((off + dim) / 7), start = addDays(first, -off), t = today(), sel = ui.calSel;
@@ -1716,13 +1782,13 @@ function vCal() {
   const dd = diff(t, sel), rel = dd === 0 ? '오늘' : dd === 1 ? '내일' : dd === -1 ? '어제' : dd > 0 ? dd + '일 후' : -dd + '일 전';
   const agenda = evs.map(e => ({ s: e.allDay ? -1 : toMin(e.start), h: e.allDay ? adRow(e, sel) : evRow(e, sel, sel === t ? nowMin() : null) })).concat(bxs.map(b => ({ s: toMin(b.start), h: bxRow(b) }))).sort((a, b) => a.s - b.s).map(x => x.h).join('');
   const clr = !!(S.days[sel] && S.days[sel].clear);
-  return '<header class="hd pad"><div class="cal-hd"><h1 class="ttl">' + m + '월 <span class="yr">' + y + '</span></h1><div class="cal-nav"><button class="ib" type="button" data-a="cal-move" data-n="-1" aria-label="이전 달">' + I.left + '</button><button class="today-btn" type="button" data-a="cal-today">오늘</button><button class="ib" type="button" data-a="cal-move" data-n="1" aria-label="다음 달">' + I.right + '</button></div></div></header>' +
+  return '<header class="hd pad"><div class="hd-top"><h1 class="ttl">' + m + '월 <span class="yr">' + y + '</span></h1>' + calModeSeg() + '</div><div class="cal-nav cal-nav2"><button class="ib" type="button" data-a="cal-move" data-n="-1" aria-label="이전 달">' + I.left + '</button><button class="today-btn" type="button" data-a="cal-today">오늘</button><button class="ib" type="button" data-a="cal-move" data-n="1" aria-label="다음 달">' + I.right + '</button></div></header>' +
     '<div class="pad"><div class="wk">' + heads + '</div><div class="grid" id="cal-grid">' + cells + '</div><p class="legend"><i></i>테두리는 완주한 날이에요</p>' +
     '<div class="ag-hd"><h2>' + fdate(sel, true) + '</h2><span class="tag rel">' + rel + '</span>' + (hol ? '<span class="tag">' + hol + '</span>' : '') + (clr ? '<span class="tag" style="color:var(--accent-ink);background:color-mix(in srgb,var(--accent) 14%,transparent)">완주 🏁</span>' : '') + '</div>' +
     (agenda ? '<ul class="tl bx-list">' + agenda + '</ul>' : '') +
     (tds.length ? '<h3 class="grp-h">할 일<span>' + tds.length + '</span></h3><ul class="list">' + tds.map(x => todoRow(x, '')).join('') + '</ul>' : '') +
     (!agenda && !tds.length ? '<div class="empty"><p>' + (hol ? '쉬는 날이에요. ' : '') + '잡힌 일정이 없어요.</p></div>' : '') +
-    '<div class="btn-row" style="margin-top:14px"><button class="btn" type="button" data-a="open-day" data-d="' + sel + '">' + I.grid + '이 날 타임박스 보기</button><button class="btn" type="button" data-a="new-ev" data-d="' + sel + '">' + I.plus + '일정 추가</button></div></div>';
+    '<div class="btn-row" style="margin-top:14px"><button class="btn" type="button" data-a="open-day" data-d="' + sel + '">' + I.grid + '이 날 시간표 보기</button><button class="btn" type="button" data-a="new-ev" data-d="' + sel + '">' + I.plus + '일정 추가</button></div></div>';
 }
 
 /* ---------- 할 일: 브레인 덤프 ---------- */
@@ -1863,7 +1929,7 @@ function vSet() {
     '<p class="ver">' + (WEB ? '하루 · ' + APP_VER + ' 웹앱' : '하루 · 초안 0.2 타임박스') + '</p></div>';
 }
 const VIEWS = { today: vToday, calendar: vCal, todo: vTodo, routine: vRoutine, me: vMe, settings: vSet };
-const TABS = [['today', '오늘', I.today], ['calendar', '캘린더', I.cal], ['todo', '할 일', I.todo], ['routine', '루틴', I.routine], ['me', '나', I.me]];
+const TABS = [['today', '오늘', I.today], ['calendar', '일정', I.cal], ['todo', '할 일', I.todo], ['routine', '루틴', I.routine], ['me', '나', I.me]];
 
 /* ---------- render ---------- */
 function renderView() {
@@ -1960,7 +2026,10 @@ function openEvent(id, occ, preset) {
   let f;
   if (ev) f = JSON.parse(JSON.stringify(ev));
   else { const h = Math.min(22, Math.floor(nowMin() / 60) + 1); f = { title: '', memo: '', allDay: false, start: fromMin(h * 60), end: fromMin(h * 60 + 60), repeat: { freq: 'none' }, alert: S.settings.defaultAlert, color: 'blue' }; }
-  f.date = ev ? (isYmd(occ) ? occ : ev.date) : (isYmd(preset) ? preset : today());
+  const pre = preset && typeof preset === 'object' ? preset : null;
+  if (!ev && pre) { if (pre.title) f.title = pre.title; if (isHm(pre.start)) f.start = pre.start; if (isHm(pre.end)) f.end = pre.end; }
+  const pd = pre ? pre.date : preset;
+  f.date = ev ? (isYmd(occ) ? occ : ev.date) : (isYmd(pd) ? pd : today());
   const rep = f.repeat || { freq: 'none' }, wdays = rep.days && rep.days.length ? rep.days : [dow(f.date)], repOcc = ev && isRep(ev) && isYmd(occ);
   const html = shHd(ev ? '일정 수정' : '새 일정', 'ev-save', ev ? '저장' : '추가') +
     '<form class="sh-bd" id="ev-form" data-f="ev" autocomplete="off" novalidate><div class="grp"><input class="field big" id="ev-title" placeholder="제목" value="' + esc(f.title) + '" maxlength="80" enterkeyhint="done" aria-label="제목"><textarea class="field" id="ev-memo" placeholder="메모 (장소, 준비물 등)" rows="2" maxlength="300" aria-label="메모">' + esc(f.memo) + '</textarea></div>' +
@@ -2173,6 +2242,7 @@ function openBox(id, pre) {
   const cands = b ? [] : boxCands(d, ref);
   const html = shHd(b ? '타임박스' : '새 타임박스', 'bx-save', b ? '저장' : '넣기') +
     '<form class="sh-bd" id="bx-form" data-f="bx" autocomplete="off" novalidate>' +
+    (b ? '' : '<div class="kind-row"><div class="seg" role="group" aria-label="무엇을 넣을까요"><button type="button" aria-pressed="true">타임박스</button><button type="button" data-a="bx-to-ev" aria-pressed="false">일정</button></div><span>약속이나 수업처럼 정해진 시간은 일정으로 넣어요</span></div>') +
     '<div class="grp"><input class="field big" id="bx-title" placeholder="이 시간에 할 일" value="' + esc(b ? b.title : x ? x.title : '') + '" maxlength="80" enterkeyhint="done" aria-label="박스 이름"></div>' +
     (cands.length ? '<h4 class="glbl">브레인 덤프에서 고르기</h4><div class="pchips">' + cands.map(o => '<button class="pchip' + (inTop(o, d) ? ' t3' : '') + '" type="button" data-a="bx-pick" data-id="' + esc(o.id) + '" aria-pressed="' + (o.id === ref) + '">' + esc(o.title) + '</button>').join('') + '</div>' : '') +
     '<div class="grp"><div class="row"><label for="bx-date">날짜</label><input type="date" id="bx-date" value="' + d + '"></div>' +
@@ -2982,7 +3052,7 @@ const A = {
   tab: el => { if (stack.length) closeAll(); go(el.dataset.tab); },
   'go-set': () => go('settings'),
   fab: () => {
-    if (ui.tab === 'calendar') return openEvent(null, null, ui.calSel);
+    if (ui.tab === 'calendar') return openEvent(null, null, S.settings.calView === 'month' ? ui.calSel : today());
     if (ui.tab === 'todo') return openTodo(null, ui.qaDue === 'none' ? null : ui.qaDue === 'tomorrow' ? addDays(today(), 1) : today());
     if (ui.tab === 'routine') return openRoutine(null);
     openQuick(ui.pday || today());
@@ -3187,6 +3257,16 @@ const A = {
   /* 캘린더 */
   'cal-day': el => { ui.calSel = el.dataset.d; ui.calMonth = ui.calSel.slice(0, 7); renderView(); },
   'cal-move': el => moveMonth(+el.dataset.n),
+  'cal-view': el => { const v = el.dataset.v === 'month' ? 'month' : 'list'; if (S.settings.calView === v) return; S.settings.calView = v; save(); renderView(); view.scrollTop = 0; },
+  'ag-more': () => { ui.agN = Math.min(84, (ui.agN || 14) + 14); renderView(); },
+  'go-ag': () => { if (S.settings.calView !== 'list') { S.settings.calView = 'list'; save(); } go('calendar'); },
+  'bx-to-ev': () => {
+    const sh = topSheet();
+    if (!sh || sh.ctx.kind !== 'bx') return;
+    const W = sh.wrap, tm = bxTimes(W), date = $('#bx-date', W).value || today(), title = $('#bx-title', W).value.trim();
+    closeSheet(sh);
+    openEvent(null, null, { date, title, start: fromMin(tm.s), end: fromMin(tm.e > tm.s ? tm.e : Math.min(tm.s + 60, 1439)) });
+  },
   'cal-today': () => { ui.calSel = today(); ui.calMonth = ui.calSel.slice(0, 7); renderView(); },
   'open-day': el => { const d = el.dataset.d; ui.pday = d === today() ? '' : d; ui.showPast = false; ui.tab = 'today'; render(); view.scrollTop = 0; },
 
@@ -3352,7 +3432,7 @@ window.addEventListener('appinstalled', () => { web.installEvt = null; if (S) { 
 /* 처음 열었을 때 */
 function webIntroHTML() {
   const tab = isIOS() && !standalone();
-  const how = '<ol><li><b>브레인 덤프</b>: 머릿속 할 일을 전부 적어요</li><li><b>Top 3</b>: 오늘 꼭 할 3가지를 골라요</li><li><b>타임박스</b>: 시간표 빈칸에 넣고, 끝내면 칸이 채워져요</li></ol>';
+  const how = '<ol><li><b>일정</b>: 약속, 수업, 반복 일정을 한곳에 모으고 비서가 미리 알려 줘요</li><li><b>할 일</b>: 머릿속 할 일을 다 적고, 오늘 꼭 할 3가지를 골라요</li><li><b>시간표</b>: 일정 사이 빈 시간에 할 일을 넣고, 끝내면 칸이 채워져요</li></ol>';
   if (!S.sample) return '<div class="intro"><b>하루에 오신 걸 환영해요</b>' + how + '<p>Top 3와 그날 루틴을 다 끝내면 하루 완주예요.</p><div class="btn-row"><button class="btn pri" type="button" data-a="intro-x">알겠어요</button></div></div>';
   return '<div class="intro"><b>하루에 오신 걸 환영해요</b>' + how + '<p>Top 3와 그날 루틴을 다 끝내면 하루 완주예요. 지금 보이는 일정과 기록은 예시예요.</p>' +
     (tab ? '<p class="intro-tip">아이폰에서는 먼저 홈 화면에 추가하고, 홈 화면의 하루 아이콘으로 열어서 시작해 주세요. 사파리에서 넣은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p><div class="btn-row"><button class="btn pri" type="button" data-a="inst-how">홈 화면에 추가하는 법</button><button class="btn" type="button" data-a="intro-x">예시 둘러보기</button></div>'

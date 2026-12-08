@@ -1,6 +1,6 @@
 /* 하루 서비스 워커: 인터넷이 없어도 앱이 열리게 앱 파일을 기기에 담아 둬요.
    기록(일정, 할 일)은 여기서 다루지 않아요. 기록은 앱이 기기 저장소에 따로 저장해요. */
-const VER = '0.3.1-b50b765f';
+const VER = '0.4.0-8f016414';
 const APP = 'haru-app-' + VER;
 const FONTS = 'haru-fonts-1';
 const SHELL = ['./', './index.html', './manifest.webmanifest'].concat(["./icons/apple-touch-icon.png","./icons/favicon-32.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png"]);
