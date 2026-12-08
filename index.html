@@ -1718,7 +1718,30 @@ function vToday() {
   return h + '<div class="pad">' + (S.intro && isT ? introHTML() : '') + (WEB && isT && !S.intro ? webStripHTML() : '') + (isT ? astHTML(t, nm) + upHTML(t) : planNoteHTML(d)) + t3HTML(d) +
     (ad.length ? '<div class="allday">' + ad.map(e => chipHTML(e, d)).join('') + '</div>' : '') +
     '<div class="tb-hd"><h2>' + (isT ? '오늘 시간표' : '시간표') + '</h2>' + (canAuto ? '<button class="btn" type="button" data-a="auto" data-d="' + d + '">' + I.wand + 'Top 3 빈 시간에 넣기</button>' : '') + '</div>' +
-    tbHTML(d, isT, nm) + ubHTML(d) + '</div>';
+    tbHTML(d, isT, nm) + ubHTML(d) + (isT ? '<button class="btn-ghost" type="button" data-a="sum-copy">' + I.check + '밤 점검용 오늘 요약 복사</button>' : '') + '</div>';
+}
+
+/* ---------- Claude 밤 점검용 오늘 요약 ---------- */
+/* 오늘 루틴 체크, 끝낸 할 일, 타임박스만 짧은 글로 만들어요. 기록은 바꾸지 않아요 */
+function summaryText(d) {
+  const lines = ['[하루] ' + fdate(d)];
+  const rts = routinesOn(d);
+  if (rts.length) lines.push('- 루틴: ' + rts.map(r => r.name + ' ' + (rtComplete(r, d) ? 'O' : rtTotal(r) > 1 && rtDone(r, d) ? rtDone(r, d) + '/' + rtTotal(r) : 'X')).join(', '));
+  const td = S.todos.filter(x => x.done && sameDay(x.doneAt, d));
+  lines.push('- 끝낸 할 일 ' + td.length + '개' + (td.length ? ': ' + td.map(x => x.title).join(', ') : ''));
+  const bx = boxesOn(d);
+  if (bx.length) lines.push('- 시간표 블록 ' + bx.filter(b => b.done).length + '/' + bx.length + ' 완료');
+  return lines.join('\n');
+}
+function openSummary() {
+  openSheet(shHd('밤 점검용 요약', 'sum-copy-go', '복사', '닫기') +
+    '<div class="sh-bd"><div class="grp"><textarea class="field" id="sum-txt" rows="6" readonly aria-label="오늘 요약">' + esc(summaryText(today())) + '</textarea></div>' +
+    '<p class="sub">복사해서 Claude 밤 점검에 붙여 넣어요. 체중·식단은 점검에서 직접 적어 주세요.</p></div>');
+}
+function copySummary() {
+  const el = $('#sum-txt'), done = () => toast('복사했어요. Claude 밤 점검에 붙여 넣어 주세요');
+  const fb = () => { try { el.focus(); el.select(); el.setSelectionRange(0, 99999); document.execCommand('copy'); done(); } catch (e) { toast('글을 길게 눌러 전체 선택한 뒤 복사해 주세요'); } };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(el.value).then(done, fb); else fb();
 }
 
 /* ---------- 일정: 목록(앞으로의 일정) / 달력 ---------- */
@@ -3576,6 +3599,8 @@ Object.assign(A, {
     e.userChoice.then(r => { web.installEvt = null; if (r && r.outcome === 'accepted') { S.tipInstall = 1; save(); } renderView(); }).catch(() => {});
   },
   'bk-save': () => saveBackup(),
+  'sum-copy': () => openSummary(),
+  'sum-copy-go': () => copySummary(),
   'bk-load': () => pickBackup(),
   'bk-auto': () => openSnaps(),
   'snap-go': el => {

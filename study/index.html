@@ -1221,8 +1221,29 @@ VIEWS.today = () => {
   h += planHTML(t);
   h += reviewHTML(t);
   h += restHTML(t, s, st);
+  h += '<button class="restlink" type="button" data-a="sum-copy">' + I.copy + '밤 점검용 <span>오늘 요약 복사</span></button>';
   return h + '</div>';
 };
+
+/* ---------- Claude 밤 점검용 오늘 요약 ---------- */
+/* 오늘 공부한 시간만 짧은 글로 만들어요. 기록은 바꾸지 않아요 */
+function summaryText(d) {
+  const s = daySum(d), by = {};
+  for (const l of S.logs) if (l.d === d) { const o = by[l.g] || (by[l.g] = { m: 0, a: 0 }); o.m += l.m; o.a += l.a; }
+  const lines = ['[완주] ' + fdate(d) + ' 공부 ' + fdur(s.min) + (s.planned ? ' · 분량 ' + s.met + '/' + s.planned + ' 완료' : '') + (S.rest[d] ? ' · 쉬는 날' : '')];
+  for (const g of S.goals) {
+    const o = by[g.id], it = s.items.find(x => x.g.id === g.id);
+    if (!o && !it) continue;
+    const q = it ? (isTime(g) ? '목표 ' + fdur(it.q) : fnum(it.done) + '/' + fnum(it.q) + ulab(g)) + (it.met ? ' 완료' : '') : (o && o.a && !isTime(g) ? amt(g, o.a) : '');
+    lines.push('- ' + g.title + ': ' + fdur(o ? o.m : 0) + (q ? ' (' + q + ')' : ''));
+  }
+  return lines.join('\n');
+}
+function openSummary() {
+  const text = summaryText(today());
+  openSheet(shHd('밤 점검용 오늘 요약', '복사해서 Claude 밤 점검에 붙여 넣어요') + '<div class="sh-bd"><textarea class="txt code" readonly rows="6" id="sum-txt">' + esc(text) + '</textarea>' +
+    '<button class="btn pri wide" type="button" data-a="sum-copy-go">' + I.copy + '복사</button><p class="hint">공부 시간만 들어 있어요. 체중·운동·식단은 밤 점검에서 직접 적어 주세요.</p></div>');
+}
 
 function introHTML() {
   const tab = isIOS() && !standalone();
@@ -2182,6 +2203,8 @@ Object.assign(A, {
   'push-x': () => { S.tipPush = 1; save(); render(); },
   'push-code': () => openPushCode(false),
   'push-copy': () => copyText(S.push.code, $('#pc-code')),
+  'sum-copy': () => openSummary(),
+  'sum-copy-go': () => copyText($('#sum-txt').value, $('#sum-txt')),
   'push-prev': el => pushPreview(el.dataset.k === 'pm' ? 'pm' : 'am'),
   'set-theme': el => { S.settings.theme = el.dataset.v; applyTheme(); commit(); },
   'set-sound': () => { S.settings.sound = !S.settings.sound; commit(); if (S.settings.sound) chime(1); },
